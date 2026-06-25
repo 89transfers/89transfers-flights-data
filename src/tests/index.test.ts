@@ -82,26 +82,26 @@ describe('Worker handler - date rollover validation', () => {
     expect(response.status).toBe(200);
   });
 
-  it('should accept the conservative max range boundary of today plus 13 days', async () => {
+  it('should accept the max range boundary of today plus 3 days (FlightStats horizon)', async () => {
     const worker = (await import('../index')).default;
     const request = new Request(
-      'https://worker.test/flights?origin=MAD&destination=PMI&date=2026-03-19'
+      'https://worker.test/flights?origin=MAD&destination=PMI&date=2026-03-09'
     );
     const response = await worker.fetch(request, createMockEnv(), createMockCtx());
 
     expect(response.status).toBe(200);
   });
 
-  it('should reject today plus 14 days so the caller can use the route-search fallback', async () => {
+  it('should reject today plus 4 days so the caller can use the route-search fallback', async () => {
     const worker = (await import('../index')).default;
     const request = new Request(
-      'https://worker.test/flights?origin=MAD&destination=PMI&date=2026-03-20'
+      'https://worker.test/flights?origin=MAD&destination=PMI&date=2026-03-10'
     );
     const response = await worker.fetch(request, createMockEnv(), createMockCtx());
 
     expect(response.status).toBe(400);
     const body = await response.json() as { error: string };
-    expect(body.error).toContain('Date must be between 2026-03-06 and 2026-03-19');
+    expect(body.error).toContain('Date must be between 2026-03-06 and 2026-03-09');
   });
 });
 

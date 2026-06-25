@@ -1,11 +1,12 @@
-const MAX_DAYS_AHEAD = 13;
+// FlightStats solo publica ~3 días reales; pedir más solo fetchea vacío.
+const MAX_DAYS_AHEAD = 3;
 
 export const CONFIG = {
   BASE_URL: 'https://www.flightstats.com/v2/flight-tracker',
   AIRPORT: 'PMI',
   TIME_SLOTS: [0, 6, 12, 18],
   MAX_DAYS_AHEAD,
-  DAYS_TO_FETCH: MAX_DAYS_AHEAD + 1,  // Today + 13 days = 14 calendar dates
+  DAYS_TO_FETCH: MAX_DAYS_AHEAD + 1,  // Today + 3 days = 4 calendar dates
   ENDPOINTS: {
     FLIGHTS: '/flights',
     REFRESH: '/refresh-data'
