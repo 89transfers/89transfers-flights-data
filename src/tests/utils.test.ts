@@ -6,6 +6,7 @@ import {
   isOvernightFlight,
   calculateDuration,
   generateDates,
+  parseLocalDate,
   createFlightDataUrl,
   extractJsonFromHtml,
 } from '../utils';
@@ -29,6 +30,24 @@ describe('formatDate', () => {
   it('should format the last day of the year correctly', () => {
     const date = new Date(2026, 11, 31); // December 31, 2026
     expect(formatDate(date)).toBe('2026-12-31');
+  });
+});
+
+describe('parseLocalDate', () => {
+  it('should parse a valid date as a local calendar date', () => {
+    const date = parseLocalDate('2026-03-19');
+
+    expect(date).not.toBeNull();
+    expect(formatDate(date!)).toBe('2026-03-19');
+  });
+
+  it('should reject dates that would silently roll over', () => {
+    expect(parseLocalDate('2026-02-30')).toBeNull();
+    expect(parseLocalDate('2026-04-31')).toBeNull();
+  });
+
+  it('should reject non YYYY-MM-DD values', () => {
+    expect(parseLocalDate('19-03-2026')).toBeNull();
   });
 });
 

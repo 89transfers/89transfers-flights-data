@@ -1,7 +1,7 @@
 import { CONFIG } from './config';
 import { getFlights, refreshAllFlightData } from './service';
 import { ApiResponse, ErrorResponse, Env } from './types';
-import { createJsonResponse, formatDate, getCorsOrigin } from './utils';
+import { createJsonResponse, formatDate, getCorsOrigin, parseLocalDate } from './utils';
 
 /**
  * Main worker entry point
@@ -55,21 +55,17 @@ export default {
 
         // Validate date format and range
         try {
-          const requestDate = new Date(date);
-          if (isNaN(requestDate.getTime())) {
-            throw new Error('Invalid date');
-          }
-          // Validate the date didn't silently roll over (e.g., Feb 30 -> Mar 2)
-          if (formatDate(requestDate) !== date) {
+          const requestDate = parseLocalDate(date);
+          if (!requestDate) {
             throw new Error('Invalid date');
           }
 
-          // Check if date is within range (today + 3 days)
+          // Check if date is within range (today + configured days ahead)
           const today = new Date();
           today.setHours(0, 0, 0, 0);
           
           const maxDate = new Date(today);
-          maxDate.setDate(maxDate.getDate() + CONFIG.DAYS_TO_FETCH - 1);
+          maxDate.setDate(maxDate.getDate() + CONFIG.MAX_DAYS_AHEAD);
           
           if (requestDate < today || requestDate > maxDate) {
             return createJsonResponse(

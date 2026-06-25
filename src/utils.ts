@@ -9,6 +9,30 @@ export function formatDate(date: Date): string {
 }
 
 /**
+ * Parses YYYY-MM-DD as a local calendar date and rejects silent rollovers.
+ */
+export function parseLocalDate(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const date = new Date(year, month - 1, day);
+
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return date;
+}
+
+/**
  * Returns the next day's date in YYYY-MM-DD format
  */
 export function getNextDayDate(currentDate: string): string {

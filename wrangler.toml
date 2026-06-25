@@ -1,4 +1,4 @@
-name = "flights-data"
+name = "89transfers-flights-data"
 main = "src/index.ts"
 compatibility_date = "2024-03-11"
 
@@ -6,6 +6,11 @@ compatibility_date = "2024-03-11"
 [[kv_namespaces]]
 binding = "FLIGHTS_KV"
 id = "f4815bc3b821487da2b09b8a67067e7c"
+
+# Preserve existing prod send_email binding so deploys don't strip it.
+[[send_email]]
+name = "ALERT_EMAIL"
+destination_address = "dev@89transfers.com"
 
 # Cron trigger to refresh flight data every 3 hours
 [triggers]
