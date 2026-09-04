@@ -116,6 +116,7 @@ export function extractJsonFromHtml(html: string, startMarker: string, endMarker
 const ALLOWED_ORIGINS = [
   'https://89transfers.com',
   'https://www.89transfers.com',
+  'https://preview.89transfers.com', // designv4 preview (Fly test app behind Cloudflare)
 ];
 
 export function getCorsOrigin(request?: Request): string {
