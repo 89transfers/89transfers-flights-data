@@ -1,7 +1,7 @@
 import { CONFIG } from './config';
 import { getFlights, refreshAllFlightData } from './service';
 import { ApiResponse, ErrorResponse, Env } from './types';
-import { createJsonResponse, formatDate, getCorsOrigin, parseLocalDate } from './utils';
+import { createJsonResponse, formatDate, getCorsOrigin, isAuthorizedBearer, parseLocalDate } from './utils';
 
 /**
  * Main worker entry point
@@ -26,25 +26,61 @@ export default {
         });
       }
 
-      // Only allow GET requests
+      // Authenticated manual refresh endpoint (POST only, fail-closed Bearer token)
+      if (path === CONFIG.ENDPOINTS.REFRESH) {
+        if (request.method !== 'POST') {
+          return createJsonResponse(
+            { error: 'Method not allowed' } as ErrorResponse,
+            405,
+            request,
+            { 'Allow': 'POST', 'Cache-Control': 'no-store' }
+          );
+        }
+
+        if (!env.REFRESH_TOKEN) {
+          return createJsonResponse(
+            { error: 'Refresh endpoint is not configured' } as ErrorResponse,
+            503,
+            request,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+
+        if (!(await isAuthorizedBearer(request, env.REFRESH_TOKEN))) {
+          return createJsonResponse(
+            { error: 'Unauthorized' } as ErrorResponse,
+            401,
+            request,
+            { 'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store' }
+          );
+        }
+
+        await refreshAllFlightData(env);
+        return createJsonResponse(
+          { message: 'Flight data refreshed successfully' },
+          200,
+          request,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      // Public read endpoints accept GET only
       if (request.method !== 'GET') {
         return createJsonResponse(
           { error: 'Method not allowed' } as ErrorResponse,
           405,
-          request
+          request,
+          { 'Allow': 'GET, OPTIONS' }
         );
       }
 
-      // Route handling
       if (path === CONFIG.ENDPOINTS.FLIGHTS) {
-        // Get query parameters
         const origin = url.searchParams.get('origin')?.toUpperCase();
         const destination = url.searchParams.get('destination')?.toUpperCase();
         const date = url.searchParams.get('date');
 
         console.log(`Received request - Origin: ${origin}, Destination: ${destination}, Date: ${date}`);
 
-        // Validate parameters
         if (!origin || !destination || !date) {
           return createJsonResponse(
             { error: 'Missing required parameters: origin, destination, date' } as ErrorResponse,
@@ -53,42 +89,8 @@ export default {
           );
         }
 
-        // Validate date format and range
-        try {
-          const requestDate = parseLocalDate(date);
-          if (!requestDate) {
-            throw new Error('Invalid date');
-          }
-
-          // Check if date is within range (today + configured days ahead)
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-          
-          const maxDate = new Date(today);
-          maxDate.setDate(maxDate.getDate() + CONFIG.MAX_DAYS_AHEAD);
-          
-          if (requestDate < today || requestDate > maxDate) {
-            return createJsonResponse(
-              {
-                error: `Date must be between ${formatDate(today)} and ${formatDate(maxDate)}`
-              } as ErrorResponse,
-              400,
-              request
-            );
-          }
-
-          // Format date consistently
-          const formattedDate = formatDate(requestDate);
-          console.log(`Formatted date: ${formattedDate}`);
-
-          // Get flights matching criteria
-          const flights = await getFlights(origin, destination, formattedDate, env);
-          
-          return createJsonResponse({
-            totalFlights: flights.length,
-            flights
-          } as ApiResponse, 200, request);
-        } catch (error) {
+        const requestDate = parseLocalDate(date);
+        if (!requestDate) {
           return createJsonResponse(
             { error: 'Invalid date format. Use YYYY-MM-DD' } as ErrorResponse,
             400,
@@ -96,25 +98,42 @@ export default {
           );
         }
 
-      } else if (path === CONFIG.ENDPOINTS.REFRESH) {
-        // Manual trigger for refreshing flight data
-        await refreshAllFlightData(env);
-        return createJsonResponse({ message: 'Flight data refreshed successfully' }, 200, request);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
-      } else {
-        return createJsonResponse(
-          { error: 'Not Found' } as ErrorResponse,
-          404,
-          request
-        );
+        const maxDate = new Date(today);
+        maxDate.setDate(maxDate.getDate() + CONFIG.MAX_DAYS_AHEAD);
+
+        if (requestDate < today || requestDate > maxDate) {
+          return createJsonResponse(
+            {
+              error: `Date must be between ${formatDate(today)} and ${formatDate(maxDate)}`
+            } as ErrorResponse,
+            400,
+            request
+          );
+        }
+
+        const formattedDate = formatDate(requestDate);
+        console.log(`Formatted date: ${formattedDate}`);
+
+        const flights = await getFlights(origin, destination, formattedDate, env);
+
+        return createJsonResponse({
+          totalFlights: flights.length,
+          flights
+        } as ApiResponse, 200, request);
       }
 
+      return createJsonResponse(
+        { error: 'Not Found' } as ErrorResponse,
+        404,
+        request
+      );
     } catch (error) {
       console.error('Error:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      
       return createJsonResponse(
-        { error: errorMessage } as ErrorResponse,
+        { error: 'Internal server error' } as ErrorResponse,
         500,
         request
       );

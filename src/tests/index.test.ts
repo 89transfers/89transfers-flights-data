@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createJsonResponse } from '../utils';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createJsonResponse, getCorsOrigin } from '../utils';
+import { getFlights, refreshAllFlightData } from '../service';
 
 // Mock KV and service module
 vi.mock('../service', () => ({
@@ -17,8 +18,8 @@ function createMockKV(): KVNamespace {
   } as unknown as KVNamespace;
 }
 
-function createMockEnv() {
-  return { FLIGHTS_KV: createMockKV() };
+function createMockEnv(overrides: { REFRESH_TOKEN?: string } = {}) {
+  return { FLIGHTS_KV: createMockKV(), ...overrides };
 }
 
 function createMockCtx(): ExecutionContext {
@@ -30,7 +31,8 @@ function createMockCtx(): ExecutionContext {
 
 describe('Worker handler - date rollover validation', () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.mocked(getFlights).mockResolvedValue([]);
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 2, 6)); // March 6, 2026
   });
@@ -107,7 +109,7 @@ describe('Worker handler - date rollover validation', () => {
 
 describe('CORS headers', () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 2, 6));
   });
@@ -134,5 +136,118 @@ describe('CORS headers', () => {
     const response = createJsonResponse({ ok: true });
 
     expect(response.headers.get('access-control-allow-origin')).not.toBe('*');
+  });
+
+  it('requires https scheme and single-label subdomain for pages.dev preview origins', () => {
+    expect(
+      getCorsOrigin(new Request('https://worker.test/flights', { headers: { Origin: 'https://abc-123.v3-team-2025.pages.dev' } }))
+    ).toBe('https://abc-123.v3-team-2025.pages.dev');
+
+    expect(
+      getCorsOrigin(new Request('https://worker.test/flights', { headers: { Origin: 'http://abc.v3-team-2025.pages.dev' } }))
+    ).toBe('https://89transfers.com');
+
+    expect(
+      getCorsOrigin(new Request('https://worker.test/flights', { headers: { Origin: 'https://evil.com/.v3-team-2025.pages.dev' } }))
+    ).toBe('https://89transfers.com');
+
+    expect(
+      getCorsOrigin(new Request('https://worker.test/flights', { headers: { Origin: 'https://a.b.v3-team-2025.pages.dev' } }))
+    ).toBe('https://89transfers.com');
+  });
+});
+
+describe('/refresh-data authentication and error suppression', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 2, 6));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rejects GET /refresh-data with 405 Method Not Allowed', async () => {
+    const worker = (await import('../index')).default;
+    const res = await worker.fetch(
+      new Request('https://worker.test/refresh-data', { method: 'GET' }),
+      createMockEnv({ REFRESH_TOKEN: 'secret-token' }),
+      createMockCtx()
+    );
+    expect(res.status).toBe(405);
+    expect(refreshAllFlightData).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 when REFRESH_TOKEN is not configured', async () => {
+    const worker = (await import('../index')).default;
+    const res = await worker.fetch(
+      new Request('https://worker.test/refresh-data', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer anything' },
+      }),
+      createMockEnv(),
+      createMockCtx()
+    );
+    expect(res.status).toBe(503);
+    expect(refreshAllFlightData).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 for missing or invalid Bearer token on POST /refresh-data', async () => {
+    const worker = (await import('../index')).default;
+    const env = createMockEnv({ REFRESH_TOKEN: 'secret-token' });
+
+    const missing = await worker.fetch(
+      new Request('https://worker.test/refresh-data', { method: 'POST' }),
+      env,
+      createMockCtx()
+    );
+    expect(missing.status).toBe(401);
+
+    const wrong = await worker.fetch(
+      new Request('https://worker.test/refresh-data', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer wrong-token' },
+      }),
+      env,
+      createMockCtx()
+    );
+    expect(wrong.status).toBe(401);
+
+    const queryOnly = await worker.fetch(
+      new Request('https://worker.test/refresh-data?token=secret-token', { method: 'POST' }),
+      env,
+      createMockCtx()
+    );
+    expect(queryOnly.status).toBe(401);
+    expect(refreshAllFlightData).not.toHaveBeenCalled();
+  });
+
+  it('allows POST /refresh-data with valid Bearer token', async () => {
+    const worker = (await import('../index')).default;
+    const res = await worker.fetch(
+      new Request('https://worker.test/refresh-data', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer secret-token' },
+      }),
+      createMockEnv({ REFRESH_TOKEN: 'secret-token' }),
+      createMockCtx()
+    );
+    expect(res.status).toBe(200);
+    expect(refreshAllFlightData).toHaveBeenCalledTimes(1);
+  });
+
+  it('suppresses raw error.message on HTTP 500', async () => {
+    const worker = (await import('../index')).default;
+    vi.mocked(getFlights).mockRejectedValueOnce(new Error('Sensitive KV internal stack detail'));
+    const res = await worker.fetch(
+      new Request('https://worker.test/flights?origin=MAD&destination=PMI&date=2026-03-06'),
+      createMockEnv(),
+      createMockCtx()
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Internal server error');
+    expect(body.error).not.toContain('Sensitive');
   });
 });

@@ -27,6 +27,8 @@ export type FlightType = 'departures' | 'arrivals';
 
 export interface Env {
   FLIGHTS_KV: KVNamespace;
+  /** Secret bearer token for POST /refresh-data (`wrangler secret put REFRESH_TOKEN`). */
+  REFRESH_TOKEN?: string;
 }
 
 // Internal types for data processing

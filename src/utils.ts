@@ -116,27 +116,68 @@ export function extractJsonFromHtml(html: string, startMarker: string, endMarker
 const ALLOWED_ORIGINS = [
   'https://89transfers.com',
   'https://www.89transfers.com',
-  'https://preview.89transfers.com', // designv4 preview (Fly test app behind Cloudflare)
+  'https://preview.89transfers.com',
 ];
+
+const PAGES_PREVIEW_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.v3-team-2025\.pages\.dev$/;
 
 export function getCorsOrigin(request?: Request): string {
   const origin = request?.headers.get('Origin') || '';
-  if (ALLOWED_ORIGINS.includes(origin) || origin.endsWith('.v3-team-2025.pages.dev')) {
+  if (ALLOWED_ORIGINS.includes(origin) || PAGES_PREVIEW_ORIGIN_RE.test(origin)) {
     return origin;
   }
   return ALLOWED_ORIGINS[0];
 }
 
 /**
+ * Constant-time string comparison using SHA-256 fixed-length digests.
+ */
+export async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const bytesA = new Uint8Array(hashA);
+  const bytesB = new Uint8Array(hashB);
+  const subtle = crypto.subtle as SubtleCrypto & {
+    timingSafeEqual?: (x: ArrayBuffer | ArrayBufferView, y: ArrayBuffer | ArrayBufferView) => boolean;
+  };
+  if (typeof subtle.timingSafeEqual === 'function') {
+    return subtle.timingSafeEqual(bytesA, bytesB);
+  }
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i++) {
+    diff |= bytesA[i] ^ bytesB[i];
+  }
+  return diff === 0;
+}
+
+export async function isAuthorizedBearer(request: Request, expectedToken: string | undefined): Promise<boolean> {
+  if (!expectedToken) return false;
+  const auth = request.headers.get('Authorization') || '';
+  const match = /^Bearer\s+(.+)$/i.exec(auth);
+  const provided = match?.[1]?.trim() || '';
+  if (!provided) return false;
+  return constantTimeEqual(provided, expectedToken);
+}
+
+/**
  * Creates a JSON response with appropriate headers
  */
-export function createJsonResponse(data: any, status: number = 200, request?: Request): Response {
+export function createJsonResponse(
+  data: any,
+  status: number = 200,
+  request?: Request,
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       'content-type': 'application/json;charset=UTF-8',
       'access-control-allow-origin': getCorsOrigin(request),
       'vary': 'Origin',
+      ...extraHeaders,
     },
   });
 }

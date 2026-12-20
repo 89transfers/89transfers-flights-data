@@ -1,6 +1,11 @@
 name = "89transfers-flights-data"
 main = "src/index.ts"
 compatibility_date = "2024-03-11"
+workers_dev = false
+
+# Served via custom domain flights-data.89transfers.com.
+# Secret required for manual POST /refresh-data:
+#   npx wrangler secret put REFRESH_TOKEN
 
 # KV Namespace for caching flight data
 [[kv_namespaces]]

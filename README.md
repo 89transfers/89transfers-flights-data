@@ -27,9 +27,10 @@ GET /flights?origin=BCN&destination=PMI&date=2026-03-18
 
 ### Refresh Cache
 ```
-GET /refresh-data
+POST /refresh-data
+Authorization: Bearer <REFRESH_TOKEN>
 ```
-Manually triggers a refresh of all flight data. Also runs automatically every 3 hours via cron.
+Manually triggers a refresh of all flight data (requires `REFRESH_TOKEN` secret via `wrangler secret put REFRESH_TOKEN`). Also runs automatically every 3 hours via cron.
 
 ## Response Format
 
